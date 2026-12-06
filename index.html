@@ -1,0 +1,594 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#0b0404">
+<title>Telescope Pointer</title>
+<style>
+/* VOICE: a quiet observatory instrument for first-timers, read in the dark.
+   IDEA: brass setting circles + a planisphere, redrawn in red night-vision light.
+   PICTURE: big guidance arrows with a finder reticle, then the live sky chart.
+   COLOUR/TYPE: black-red ground, red ink only (keeps dark adaptation); system sans, tabular numbers.
+   LAYOUT: one column for a phone; arrows first, sky, tonight's best, controls, setup. */
+:root{color-scheme:dark;--bg:#0b0404;--panel:#160807;--line:#3a1310;--ink:#ff6a55;--dim:#a8413a;--faint:#5c201b;--hot:#ff9a7a}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;overflow-x:clip;font-variant-numeric:tabular-nums}
+.wrap{max-width:680px;margin:0 auto;padding:12px max(4vw,12px) 60px}
+h1{font-size:20px;margin:0;font-weight:650}
+h2{font-size:17px;margin:0 0 8px;font-weight:600}
+button,input{font:inherit;color:var(--ink);background:var(--panel);border:1px solid var(--line);border-radius:10px;min-height:44px;padding:8px 12px}
+button{cursor:pointer;font-weight:600}button:active{background:var(--faint)}
+button.on{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+button:disabled{opacity:.4}
+:focus-visible{outline:2px solid var(--hot);outline-offset:2px}
+input{width:100%;font-size:16px}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:14px;margin-top:12px}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}.row>button{flex:1 1 auto}
+.small{font-size:13px;color:var(--dim)}
+.warn{color:var(--hot);font-weight:650}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<style>
+.top{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap}
+.roles{display:flex;gap:6px}.roles button{min-height:38px;padding:4px 10px;font-size:14px}
+#status{margin-top:6px;font-size:13px;color:var(--dim)}
+</style>
+<div class="top">
+  <h1>Telescope Pointer</h1>
+  <div class="roles" id="roles"><button data-r="scope">On scope</button><button data-r="screen">Screen</button><button data-r="solo">One phone</button></div>
+</div>
+<div id="status">Choose what this phone is doing.</div>
+
+<style>
+.guide{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:12px;align-items:center}
+.arrows{display:grid;gap:10px}
+.arr{display:flex;align-items:center;gap:10px;background:var(--bg);border:1px solid var(--line);border-radius:12px;padding:10px}
+.arr svg{width:54px;height:54px;flex:none}
+.arr b{display:block;font-size:clamp(22px,6vw,32px);line-height:1.05}
+.arr span{font-size:13px;color:var(--dim)}
+.arr.ok{border-color:var(--ink)}
+.finder{position:relative;aspect-ratio:1/1}.finder svg{position:absolute;inset:0;width:100%;height:100%}
+#gTitle{font-size:19px;font-weight:650;margin-bottom:8px;text-wrap:balance}
+#gNote{margin-top:8px;font-size:14px;color:var(--dim)}
+@media(max-width:420px){.guide{grid-template-columns:minmax(0,1fr)}.finder{max-width:260px;margin:0 auto;width:100%}}
+</style>
+<div class="card">
+  <div id="gTitle">Pick something to look at</div>
+  <div class="guide">
+    <div class="arrows">
+      <div class="arr" id="aRA"><svg viewBox="-30 -30 60 60"><path id="pRA" d="" fill="currentColor"/></svg><div><b id="tRA">—</b><span id="sRA">Right ascension</span></div></div>
+      <div class="arr" id="aDec"><svg viewBox="-30 -30 60 60"><path id="pDec" d="" fill="currentColor"/></svg><div><b id="tDec">—</b><span id="sDec">Declination</span></div></div>
+    </div>
+    <div class="finder"><svg id="fsvg" viewBox="-100 -112 200 224" aria-label="Finder view"></svg></div>
+  </div>
+  <div id="gNote"></div>
+  <div class="row" style="margin-top:10px">
+    <button id="bVoice">Voice off</button><button id="bBeep">Beeps off</button>
+  </div>
+</div>
+
+<style>
+.sky{position:relative;aspect-ratio:1/1;max-height:80vh;margin:0 auto;touch-action:none}
+.sky canvas{position:absolute;inset:0;width:100%;height:100%;border-radius:12px;background:#000}
+.skybar{display:flex;gap:6px;margin-top:8px}.skybar button{flex:1;min-height:40px;padding:4px;font-size:14px}
+#pick{margin-top:8px;min-height:24px;font-size:14px}
+</style>
+<div class="card">
+  <h2>Sky over the telescope</h2>
+  <div class="sky" id="skyBox"><canvas id="sky"></canvas></div>
+  <div class="skybar"><button id="vDome" class="on">Whole sky</button><button id="vFollow">Follow scope</button><button id="zIn" aria-label="Zoom in">+</button><button id="zOut" aria-label="Zoom out">−</button></div>
+  <div id="pick" class="small">Tap any bright object to go there. Drag to look around.</div>
+  <div class="small" id="skyMsg"></div>
+</div>
+
+<style>
+.best .it{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2px 10px;padding:10px 6px;border-bottom:1px solid var(--line);cursor:pointer}
+.best .it.sel{background:var(--faint)}
+.best .it small{color:var(--dim);grid-column:1/3}
+.best .it em{font-style:normal;color:var(--dim);font-size:14px;white-space:nowrap}
+</style>
+<div class="card best">
+  <h2>Tonight's best from the city</h2>
+  <div class="small" id="dayNote"></div>
+  <div id="best"></div>
+</div>
+
+<style>
+.read{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.read div{background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:8px}
+.read b{display:block;font-size:clamp(15px,4.6vw,19px);font-weight:650;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.read span{font-size:12px;color:var(--dim)}
+.seg{display:flex;gap:6px;margin-top:10px}.seg button{flex:1}
+.seg.ask button{border-color:var(--hot)}
+</style>
+<div class="card">
+  <h2>Telescope</h2>
+  <div class="read">
+    <div><span>RA</span><b id="oRA">—</b></div><div><span>Dec</span><b id="oDec">—</b></div><div><span>Hour angle</span><b id="oHA">—</b></div>
+    <div><span>Altitude</span><b id="oAlt">—</b></div><div><span>Azimuth</span><b id="oAz">—</b></div><div><span>Precision</span><b id="oUnc">—</b></div>
+  </div>
+  <div class="small" style="margin-top:10px">Which side of the mount is the tube on?</div>
+  <div class="seg" id="side"><button data-s="1">Tube east</button><button data-s="-1">Tube west</button></div>
+  <div class="row" style="margin-top:10px"><button id="bSync" disabled>Sync on target</button><button id="bDrive">Drive off</button></div>
+  <div class="small" style="margin-top:6px">Sync (optional): centre the target in the finder and press. It fine-tunes the pointing and sets the tube side for you.</div>
+</div>
+
+<style>
+#list{max-height:320px;overflow-y:auto;margin-top:6px}
+#list .it{display:flex;justify-content:space-between;gap:8px;padding:10px 6px;border-bottom:1px solid var(--line);cursor:pointer}
+#list .it.sel{background:var(--faint)}#list .it.low{opacity:.45}#list small{color:var(--dim)}
+</style>
+<div class="card">
+  <h2>Find anything</h2>
+  <input id="q" placeholder="Search: Saturn, M13, Vega, Albireo…" autocomplete="off">
+  <div id="list"></div>
+</div>
+
+<style>
+details.card summary{font-weight:600;font-size:17px;cursor:pointer;min-height:32px}
+.step{border-left:3px solid var(--faint);padding:4px 0 4px 10px;margin:14px 0}
+.step.done{border-color:var(--ink)}
+.grid2{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:8px}
+#code{font-size:34px;font-weight:700;letter-spacing:.15em}
+ol{margin:6px 0;padding-left:20px}
+</style>
+<details class="card" id="setup">
+  <summary>Setup</summary>
+  <div class="step" id="stLoc"><b>1 · Location</b>
+    <div class="grid2" style="margin-top:6px"><label class="small">Latitude °N<input id="lat" inputmode="decimal"></label><label class="small">Longitude °E<input id="lon" inputmode="decimal"></label></div>
+    <div class="row" style="margin-top:8px"><button id="bGps">Use GPS</button></div>
+  </div>
+  <div class="step" id="stSens"><b>2 · Sensors</b> <span class="small">(the phone on the scope)</span>
+    <div class="row" style="margin-top:6px"><button id="bSensors">Start sensors</button></div>
+    <div class="small" id="raw">Not started.</div>
+  </div>
+  <div class="step" id="stTable"><b>3 · Phone check on a table</b> <span class="small">(optional, once per phone)</span>
+    <div class="small">Removes the phone sensor's own error. The table does not need to be level; keep the phone on the same spot.</div>
+    <div class="row" style="margin-top:6px"><button data-tb="0">Face up</button><button data-tb="1">Face up, turned 180°</button><button data-tb="2">Face down</button></div>
+    <div class="small" id="tbMsg"></div>
+  </div>
+  <div class="step" id="stCal"><b>4 · Calibrate on the telescope</b> <span class="small">(each time you strap the phone on — any angle is fine)</span>
+    <ol>
+      <li>Park: counterweight straight down, tube pointing at the pole (Dec 90°). Hold still and press <i>Record park</i>.</li>
+      <li>Unlock RA, press <i>Rock RA</i>, swing RA back and forth a few times, press again.</li>
+      <li>Lock RA, unlock Dec, press <i>Rock Dec</i>, swing Dec back and forth a few times, press again.</li>
+    </ol>
+    <div class="row"><button id="bCalPark">Record park</button><button id="bRockRA">Rock RA</button><button id="bRockDec">Rock Dec</button></div>
+    <div class="small" id="calMsg"></div>
+  </div>
+  <div class="step" id="stLink"><b>5 · Two-phone link</b> <span class="small">(both on Wi-Fi with internet)</span>
+    <div id="linkScope" hidden><div class="small">Enter this code on the screen phone:</div><div id="code">····</div></div>
+    <div id="linkScreen" hidden><div class="row"><input id="codeIn" inputmode="numeric" maxlength="4" placeholder="4-digit code" style="flex:1"><button id="bConnect">Connect</button></div></div>
+    <div class="small" id="linkMsg">Pick "On scope" or "Screen" at the top.</div>
+  </div>
+  <div class="step"><b>Finder field of view</b>
+    <label class="small">Degrees (most finders are 5–7)<input id="fov" inputmode="decimal"></label>
+  </div>
+</details>
+<p class="small">Pointing is good to about 1°, enough for the finder. Moon and planet positions are approximate (a few arc-minutes). Star chart data: d3-celestial (BSD licence).</p>
+</div>
+
+<script>
+{
+// ================= CORE-START (pure maths, tested in node) =================
+const D2R=Math.PI/180,R2D=180/Math.PI,TAU=2*Math.PI,OMEGA_SID=TAU/86164.0905;
+const dot=(a,b)=>a[0]*b[0]+a[1]*b[1]+a[2]*b[2];
+const cross=(a,b)=>[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]];
+const len=a=>Math.hypot(a[0],a[1],a[2]);
+const sc=(a,k)=>[a[0]*k,a[1]*k,a[2]*k];
+const sub=(a,b)=>[a[0]-b[0],a[1]-b[1],a[2]-b[2]];
+const unit=a=>sc(a,1/(len(a)||1));
+const clamp1=x=>Math.max(-1,Math.min(1,x));
+const wrap=a=>{a=(a+Math.PI)%TAU;if(a<0)a+=TAU;return a-Math.PI};
+const inv2=m=>{const d=m[0]*m[3]-m[1]*m[2];return [m[3]/d,-m[1]/d,-m[2]/d,m[0]/d]};
+
+// Mount model. Equatorial frame: x = meridian/equator, y = east, z = north pole.
+// t = RA-axis angle, d = Dec-axis angle. Tube frame: x = optical axis, y = Dec axis (toward the tube), z = x × y.
+// Park (counterweight down, tube at pole): t = -90°, d = ±90°. Tube east of pier <=> cos t > 0.
+function gravTube(t,d,phi){const c=Math.cos(t),s=Math.sin(t),cd=Math.cos(d),sd=Math.sin(d),cf=Math.cos(phi),sf=Math.sin(phi);
+  return [-cf*c*cd-sf*sd,cf*s,cf*c*sd-sf*cd]}
+function gravJac(t,d,phi){const c=Math.cos(t),s=Math.sin(t),cd=Math.cos(d),sd=Math.sin(d),cf=Math.cos(phi),sf=Math.sin(phi);
+  return [[cf*s*cd,cf*c*sd-sf*cd],[cf*c,0],[-cf*s*sd,cf*c*cd+sf*sd]]}
+function haDecOf(t,d){const p=[Math.cos(d)*Math.cos(t),Math.cos(d)*Math.sin(t),Math.sin(d)];return {ha:Math.atan2(-p[1],p[0]),dec:Math.asin(clamp1(p[2]))}}
+function mechOf(ha,dec){return [[wrap(-ha),dec],[wrap(Math.PI-ha),wrap(Math.PI-dec)]]}
+// The accelerometer as an absolute encoder: gravity in tube frame + pier side -> (t,d)
+function solveAbs(z,phi,side){const cf=Math.cos(phi),sf=Math.sin(phi);let t=Math.asin(clamp1(z[1]/cf));if(side<0)t=Math.PI-t;
+  const v0=-cf*Math.cos(t),v2=-sf;return [wrap(t),wrap(Math.atan2(v2*z[0]-v0*z[2],v0*z[0]+v2*z[2]))]}
+// principal axis of a set of rotation-rate vectors
+function principal(ws){const S=[0,0,0,0,0,0,0,0,0];for(const w of ws)for(let i=0;i<3;i++)for(let j=0;j<3;j++)S[i*3+j]+=w[i]*w[j];
+  let v=ws.reduce((a,w)=>len(w)>len(a)?w:a,[0,0,0]);
+  for(let k=0;k<60;k++)v=unit([S[0]*v[0]+S[1]*v[1]+S[2]*v[2],S[3]*v[0]+S[4]*v[1]+S[5]*v[2],S[6]*v[0]+S[7]*v[1]+S[8]*v[2]]);
+  let on=0,tot=0;for(const w of ws){tot+=dot(w,w);on+=dot(w,v)**2}return {v,purity:on/(tot||1)}}
+// Calibration: gPark = gravity (down, unit, phone frame) at park; raSw / decSw = gyro vectors while rocking each axis
+function calibrate(gPark,raSw,decSw,phi){
+  if(decSw.length<15)return {err:"No Dec rocking detected — swing a little further."};
+  const pd=principal(decSw);let Y=pd.v;if(dot(gPark,Y)>0)Y=sc(Y,-1);
+  let X,pr=null;
+  if(raSw.length>=15){pr=principal(raSw);X=pr.v;if(dot(gPark,X)>0)X=sc(X,-1)}
+  else X=sc(unit(sub(gPark,sc(Y,dot(gPark,Y)))),-1);
+  const skew=Math.abs(Math.asin(clamp1(dot(X,Y))))*R2D;
+  Y=unit(sub(Y,sc(X,dot(X,Y))));const Z=cross(X,Y);
+  const polarAlt=Math.asin(clamp1(-dot(gPark,X)))*R2D;
+  return {X,Y,Z,skew,polarAlt,usedRA:!!pr,purity:Math.min(pd.purity,pr?pr.purity:1)};
+}
+const toTube=(M,v)=>[dot(v,M.X),dot(v,M.Y),dot(v,M.Z)];
+// gyro sign/units from samples {g,w,dt}: d g/dt = -k (w × g)
+function fitGyroGain(samps){let num=0,den=0;
+  for(let i=0;i+1<samps.length;i++){const a=samps[i],b=samps[i+1];const dg=sub(b.g,a.g),c=sc(cross(a.w,a.g),-a.dt);num+=dot(dg,c);den+=dot(c,c)}
+  if(den<1e-6)return null;const k=num/den,s=k<0?-1:1,m=Math.abs(k);let best=1,be=1e9;
+  for(const o of[1,57.29578,0.0174533]){const e=Math.abs(Math.log(m/o));if(e<be){be=e;best=o}}return {k:s*best,raw:k}}
+// table calibration: a0 face up, a1 face up turned 180°, a2 face down (raw accel vectors)
+function tableBias(a0,a1,a2){return [(a0[0]+a1[0])/2,(a0[1]+a1[1])/2,(a0[2]+a2[2])/2]}
+
+// Tracker: absolute fix from gravity + pier side, smoothed by a 2-state filter; gyro carries it through the weak zone
+class Tracker{
+  constructor(phi){this.phi=phi;this.s=null;this.P=[1e-4,0,0,1e-4];this.off=[0,0];this.drive=false;this.bad=0}
+  side(){return this.s?(Math.cos(this.s[0]-this.off[0])>=0?1:-1):0}
+  init(z,side){const a=solveAbs(z,this.phi,side);this.s=[wrap(a[0]+this.off[0]),wrap(a[1]+this.off[1])];this.P=[2e-4,0,0,2e-4];this.bad=0}
+  predict(wT,dt){if(!this.s)return;const[t,d]=this.s;const a=[Math.sin(d),0,Math.cos(d)];
+    let td=dot(wT,a),dd=-wT[1];if(this.drive)td-=OMEGA_SID;
+    this.s=[wrap(t+td*dt),wrap(d+dd*dt)];const q=1e-8*dt+(len(wT)*0.02*dt)**2;this.P[0]+=q;this.P[3]+=q}
+  update(z,sig,dt){if(!this.s)return;const m=[this.s[0]-this.off[0],this.s[1]-this.off[1]];
+    const h=gravTube(m[0],m[1],this.phi),J=gravJac(m[0],m[1],this.phi),r=sub(z,h),w=1/(sig*sig);
+    let a=0,b=0,c=0,g0=0,g1=0;for(let i=0;i<3;i++){a+=J[i][0]*J[i][0];b+=J[i][0]*J[i][1];c+=J[i][1]*J[i][1];g0+=J[i][0]*r[i];g1+=J[i][1]*r[i]}
+    const Pi=inv2(this.P),Pn=inv2([Pi[0]+a*w,Pi[1]+b*w,Pi[2]+b*w,Pi[3]+c*w]);
+    this.s=[wrap(this.s[0]+(Pn[0]*g0+Pn[1]*g1)*w),wrap(this.s[1]+(Pn[2]*g0+Pn[3]*g1)*w)];this.P=Pn;
+    // re-lock: where the encoder is sharp, the filter must agree with the direct solution
+    const mt=this.s[0]-this.off[0];
+    if(Math.abs(Math.cos(mt))>0.35&&sig<0.03){const s0=this.side(),ab=solveAbs(z,this.phi,s0),e=Math.hypot(wrap(ab[0]-mt),wrap(ab[1]-(this.s[1]-this.off[1])));
+      this.bad=e>4*D2R?this.bad+dt:0;if(this.bad>1)this.init(z,s0)}}
+  sync(ha,dec,z){const cs=mechOf(ha,dec);let c=cs[0],be=1e9;
+    for(const k of cs){const e=len(sub(gravTube(k[0],k[1],this.phi),z));if(e<be){be=e;c=k}}
+    let s=c.slice();const sp=Math.pow(15*D2R,-2),sg=Math.pow(0.012,-2);
+    for(let it=0;it<15;it++){const h=gravTube(s[0],s[1],this.phi),J=gravJac(s[0],s[1],this.phi),r=sub(z,h);
+      let a=sp,b=0,cc=sp,g0=-sp*wrap(s[0]-c[0]),g1=-sp*wrap(s[1]-c[1]);
+      for(let i=0;i<3;i++){a+=sg*J[i][0]*J[i][0];b+=sg*J[i][0]*J[i][1];cc+=sg*J[i][1]*J[i][1];g0+=sg*J[i][0]*r[i];g1+=sg*J[i][1]*r[i]}
+      const I=inv2([a,b,b,cc]);s=[wrap(s[0]+I[0]*g0+I[1]*g1),wrap(s[1]+I[2]*g0+I[3]*g1)]}
+    this.off=[wrap(c[0]-s[0]),wrap(c[1]-s[1])];this.s=c;this.P=[1e-4,0,0,1e-4];this.bad=0;
+    return {offDeg:[this.off[0]*R2D,this.off[1]*R2D],fit:be}}
+}
+
+// ---------- Astronomy ----------
+const jdOf=ms=>ms/86400000+2440587.5;
+const lstOf=(jd,lonDeg)=>wrap((280.46061837+360.98564736629*(jd-2451545)+lonDeg)*D2R);
+const oblq=T=>(23.4392911-0.0130042*T)*D2R;
+const eclToEq=(v,e)=>[v[0],v[1]*Math.cos(e)-v[2]*Math.sin(e),v[1]*Math.sin(e)+v[2]*Math.cos(e)];
+const eqToEcl=(v,e)=>[v[0],v[1]*Math.cos(e)+v[2]*Math.sin(e),-v[1]*Math.sin(e)+v[2]*Math.cos(e)];
+const vecOf=(ra,dec)=>[Math.cos(dec)*Math.cos(ra),Math.cos(dec)*Math.sin(ra),Math.sin(dec)];
+const radecOf=v=>({ra:wrap(Math.atan2(v[1],v[0])),dec:Math.asin(v[2]/len(v))});
+function precess(ra,dec,T){const e=eqToEcl(vecOf(ra,dec),oblq(0));const L=Math.atan2(e[1],e[0])+1.3969713*T*D2R,B=Math.asin(clamp1(e[2]));
+  return radecOf(eclToEq([Math.cos(B)*Math.cos(L),Math.cos(B)*Math.sin(L),Math.sin(B)],oblq(T)))}
+const EL={Mercury:[0.38709927,0.20563593,7.00497902,252.2503235,77.45779628,48.33076593,0.00000037,0.00001906,-0.00594749,149472.67411175,0.16047689,-0.12534081],
+ Venus:[0.72333566,0.00677672,3.39467605,181.9790995,131.60246718,76.67984255,0.0000039,-0.00004107,-0.0007889,58517.81538729,0.00268329,-0.27769418],
+ Earth:[1.00000261,0.01671123,-0.00001531,100.46457166,102.93768193,0,0.00000562,-0.00004392,-0.01294668,35999.37244981,0.32327364,0],
+ Mars:[1.52371034,0.0933941,1.84969142,-4.55343205,-23.94362959,49.55953891,0.00001847,0.00007882,-0.00813131,19140.30268499,0.44441088,-0.29257343],
+ Jupiter:[5.202887,0.04838624,1.30439695,34.39644051,14.72847983,100.47390909,-0.00011607,-0.00013253,-0.00183714,3034.74612775,0.21252668,0.20469106],
+ Saturn:[9.53667594,0.05386179,2.48599187,49.95424423,92.59887831,113.66242448,-0.0012506,-0.00050991,0.00193609,1222.49362201,-0.41897216,-0.28867794],
+ Uranus:[19.18916464,0.04725744,0.77263783,313.23810451,170.9542763,74.01692503,-0.00196176,-0.00004397,-0.00242939,428.48202785,0.40805281,0.04240589],
+ Neptune:[30.06992276,0.00859048,1.77004347,-55.12002969,44.96476227,131.78422574,0.00026291,0.00005105,0.00035372,218.45945325,-0.32241464,-0.00508664]};
+function helio(n,T){const E0=EL[n],e=i=>E0[i]+E0[i+6]*T;const a=e(0),ec=e(1),I=e(2)*D2R,L=e(3),pe=e(4),no=e(5);
+  const w=(pe-no)*D2R,O=no*D2R;let M=wrap((L-pe)*D2R),E=M;for(let k=0;k<8;k++)E-=(E-ec*Math.sin(E)-M)/(1-ec*Math.cos(E));
+  const x=a*(Math.cos(E)-ec),y=a*Math.sqrt(1-ec*ec)*Math.sin(E),cw=Math.cos(w),sw=Math.sin(w),cO=Math.cos(O),sO=Math.sin(O),cI=Math.cos(I),sI=Math.sin(I);
+  return [(cw*cO-sw*sO*cI)*x+(-sw*cO-cw*sO*cI)*y,(cw*sO+sw*cO*cI)*x+(-sw*sO+cw*cO*cI)*y,sw*sI*x+cw*sI*y]}
+function planet(n,jd){const T=(jd-2451545)/36525;const g=sub(helio(n,T),helio("Earth",T));const r=radecOf(eclToEq(g,oblq(0)));return precess(r.ra,r.dec,T)}
+function sun(jd){const T=(jd-2451545)/36525;const r=radecOf(eclToEq(sc(helio("Earth",T),-1),oblq(0)));return precess(r.ra,r.dec,T)}
+function moon(jd,lat,lst){const T=(jd-2451545)/36525,S=x=>Math.sin(x*D2R),C=x=>Math.cos(x*D2R);
+  const l=218.32+481267.881*T+6.29*S(135+477198.87*T)-1.27*S(259.3-413335.36*T)+0.66*S(235.7+890534.22*T)+0.21*S(269.9+954397.74*T)-0.19*S(357.5+35999.05*T)-0.11*S(186.5+966404.03*T);
+  const b=5.13*S(93.3+483202.02*T)+0.28*S(228.2+960400.89*T)-0.28*S(318.3+6003.15*T)-0.17*S(217.6-407332.21*T);
+  const p=0.9508+0.0518*C(135+477198.87*T)+0.0095*C(259.3-413335.36*T)+0.0078*C(235.7+890534.22*T)+0.0028*C(269.9+954397.74*T);
+  const r=1/Math.sin(p*D2R),v=sc(eclToEq([C(b)*C(l),C(b)*S(l),S(b)],oblq(T)),r);
+  const o=[Math.cos(lat)*Math.cos(lst),Math.cos(lat)*Math.sin(lst),Math.sin(lat)];return radecOf(sub(v,o))}
+function altAz(ha,dec,lat){const alt=Math.asin(clamp1(Math.sin(lat)*Math.sin(dec)+Math.cos(lat)*Math.cos(dec)*Math.cos(ha)));
+  const az=Math.atan2(-Math.cos(dec)*Math.sin(ha),Math.sin(dec)*Math.cos(lat)-Math.cos(dec)*Math.cos(ha)*Math.sin(lat));return {alt,az:(az+TAU)%TAU}}
+// ================= CORE-END =================
+
+// ---------- Catalogue (J2000) ----------
+const hm=s=>{const[h,m]=s.trim().split(" ");return (+h+ +m/60)*15*D2R};
+const dm=s=>{s=s.trim();const sg=s[0]=="-"?-1:1,[d,m]=s.replace(/^[+-]/,"").split(" ");return sg*(+d+ +m/60)*D2R};
+const PL={Moon:[100,"Craters along the line between light and dark."],Saturn:[96,"The rings! Also look for its moon Titan."],Jupiter:[95,"Cloud belts and up to four moons in a line."],
+  Venus:[85,"Shows phases like a tiny Moon."],Mars:[78,"Small orange disc; dark markings when close to Earth."],Mercury:[45,"Low in twilight; a tiny bright disc."],Uranus:[30,"A tiny blue-green dot — a challenge."],Neptune:[12,"A faint blue dot — hard from the city."]};
+// curated: name|RA|Dec|score|note
+const BEST=`Albireo|19 30.7|+27 58|90|A gold and a blue star side by side.
+Orion Nebula (M42)|5 35.4|-5 27|90|Glowing gas cloud with four stars at its heart.
+Pleiades (M45)|3 47.0|+24 07|88|The Seven Sisters. Use the lowest power.
+Double Cluster|2 20.0|+57 08|84|Two star clusters in one view.
+Mizar & Alcor|13 23.9|+54 56|82|Bright pair in the Big Dipper's handle; Mizar splits again.
+Almach|2 03.9|+42 20|78|Orange star with a small blue companion.
+Beehive Cluster (M44)|8 40.1|+19 59|78|A swarm of stars. Lowest power.
+Hercules Cluster (M13)|16 41.7|+36 28|72|Ball of hundreds of thousands of stars; a soft glow from the city.
+Double-Double (Epsilon Lyrae)|18 44.3|+39 40|70|Two pairs; high power splits each one.
+Castor|7 34.6|+31 53|68|Two white stars very close together.
+Algieba|10 20.0|+19 50|66|Two golden stars nearly touching.
+Garnet Star|21 43.5|+58 47|64|One of the reddest stars you can see.
+Betelgeuse|5 55.2|+7 24|62|Orange-red supergiant in Orion's shoulder.
+Antares|16 29.4|-26 26|62|Red heart of Scorpius.
+Wild Duck Cluster (M11)|18 51.1|-6 16|60|Rich, tight star cluster.
+Gamma Delphini|20 46.7|+16 07|58|Gold and pale-green pair.
+Eta Cassiopeiae|0 49.1|+57 49|56|Yellow star with a reddish companion.
+Cor Caroli|12 56.0|+38 19|55|Easy white pair.
+Ring Nebula (M57)|18 53.6|+33 02|52|Tiny smoke ring. Small and faint from the city.
+Andromeda Galaxy (M31)|0 42.7|+41 16|50|Only the bright core shows from the city.
+M35|6 08.9|+24 20|50|Large star cluster in Gemini.
+M37|5 52.4|+32 33|48|Rich star cluster in Auriga.
+Lagoon Nebula (M8)|18 03.8|-24 23|44|Cloud and cluster, low in the south.
+M22|18 36.4|-23 54|44|Big globular cluster, low in the south.
+Vega|18 36.9|+38 47|40|Brilliant blue-white star.
+Sirius|6 45.1|-16 43|40|The brightest star; flashes colours when low.
+Polaris|2 31.8|+89 16|36|The Pole Star has a faint companion.`;
+const STARS="Sirius|6 45.1|-16 43;Canopus|6 24.0|-52 42;Arcturus|14 15.7|+19 11;Vega|18 36.9|+38 47;Capella|5 16.7|+46 00;Rigel|5 14.5|-8 12;Procyon|7 39.3|+5 14;Betelgeuse|5 55.2|+7 24;Achernar|1 37.7|-57 14;Altair|19 50.8|+8 52;Aldebaran|4 35.9|+16 31;Antares|16 29.4|-26 26;Spica|13 25.2|-11 10;Pollux|7 45.3|+28 02;Fomalhaut|22 57.6|-29 37;Deneb|20 41.4|+45 17;Regulus|10 08.4|+11 58;Castor|7 34.6|+31 53;Bellatrix|5 25.1|+6 21;Alnilam|5 36.2|-1 12;Polaris|2 31.8|+89 16;Dubhe|11 03.7|+61 45;Alkaid|13 47.5|+49 19;Mirfak|3 24.3|+49 52;Algol|3 08.2|+40 57;Hamal|2 07.2|+23 28;Alpheratz|0 08.4|+29 05;Markab|23 04.8|+15 12;Rasalhague|17 34.9|+12 34;Denebola|11 49.1|+14 34;Alphard|9 27.6|-8 40;Shaula|17 33.6|-37 06;Kochab|14 50.7|+74 09;Schedar|0 40.5|+56 32";
+const MESS="05 34.5|+22 01|Crab Nebula;21 33.5|-00 49;13 42.2|+28 23;16 23.6|-26 32;15 18.6|+02 05;17 40.1|-32 13|Butterfly Cluster;17 53.9|-34 49|Ptolemy Cluster;18 03.8|-24 23|Lagoon Nebula;17 19.2|-18 31;16 57.1|-04 06;18 51.1|-06 16|Wild Duck Cluster;16 47.2|-01 57;16 41.7|+36 28|Hercules Cluster;17 37.6|-03 15;21 30.0|+12 10;18 18.8|-13 47|Eagle Nebula;18 20.8|-16 11|Omega Nebula;18 19.9|-17 08;17 02.6|-26 16;18 02.6|-23 02|Trifid Nebula;18 04.6|-22 30;18 36.4|-23 54;17 56.8|-19 01;18 16.9|-18 29|Sagittarius Star Cloud;18 31.6|-19 15;18 45.2|-09 24;19 59.6|+22 43|Dumbbell Nebula;18 24.5|-24 52;20 23.9|+38 31;21 40.4|-23 11;00 42.7|+41 16|Andromeda Galaxy;00 42.7|+40 52;01 33.9|+30 39|Triangulum Galaxy;02 42.0|+42 47;06 08.9|+24 20;05 36.1|+34 08;05 52.4|+32 33;05 28.4|+35 50;21 32.2|+48 26;12 22.4|+58 05;06 46.0|-20 44;05 35.4|-05 27|Orion Nebula;05 35.6|-05 16;08 40.1|+19 59|Beehive Cluster;03 47.0|+24 07|Pleiades;07 41.8|-14 49;07 36.6|-14 30;08 13.8|-05 48;12 29.8|+08 00;07 03.2|-08 20;13 29.9|+47 12|Whirlpool Galaxy;23 24.2|+61 35;13 12.9|+18 10;18 55.1|-30 29;19 40.0|-30 58;19 16.6|+30 11;18 53.6|+33 02|Ring Nebula;12 37.7|+11 49;12 42.0|+11 39;12 43.7|+11 33;12 21.9|+04 28;17 01.2|-30 07;13 15.8|+42 02|Sunflower Galaxy;12 56.7|+21 41|Black Eye Galaxy;11 18.9|+13 05;11 20.2|+12 59;08 50.4|+11 49;12 39.5|-26 45;18 31.4|-32 21;18 43.2|-32 18;19 53.8|+18 47;20 53.5|-12 32;20 59.0|-12 38;01 36.7|+15 47;20 06.1|-21 55;01 42.4|+51 34|Little Dumbbell;02 42.7|-00 01;05 46.7|+00 03;05 24.5|-24 33;16 17.0|-22 59;09 55.6|+69 04|Bode's Galaxy;09 55.8|+69 41|Cigar Galaxy;13 37.0|-29 52;12 25.1|+12 53;12 25.4|+18 11;12 26.2|+12 57;12 30.8|+12 23|Virgo A;12 32.0|+14 25;12 35.7|+12 33;12 36.8|+13 10;12 35.4|+14 30;17 17.1|+43 08;07 44.6|-23 52;12 50.9|+41 07;10 44.0|+11 42;10 46.8|+11 49;11 14.8|+55 01|Owl Nebula;12 13.8|+14 54;12 18.8|+14 25;12 22.9|+15 49;14 03.2|+54 21|Pinwheel Galaxy;15 06.5|+55 46;01 33.2|+60 42;12 40.0|-11 37|Sombrero Galaxy;10 47.8|+12 35;12 19.0|+47 18;16 32.5|-13 03;11 11.5|+55 40;11 57.6|+53 23;00 40.4|+41 41";
+const CAT=[{n:"Moon",k:"moon",score:PL.Moon[0],note:PL.Moon[1],c:"sol"}];
+for(const p of["Mercury","Venus","Mars","Jupiter","Saturn","Uranus","Neptune"])CAT.push({n:p,k:"pl",score:PL[p][0],note:PL[p][1],c:"sol"});
+for(const l of BEST.split("\n")){const[n,r,d,s,note]=l.split("|");CAT.push({n,ra:hm(r),dec:dm(d),score:+s,note,c:"best"})}
+for(const s of STARS.split(";")){const[n,r,d]=s.split("|");if(!CAT.some(o=>o.n==n))CAT.push({n,ra:hm(r),dec:dm(d),c:"star"})}
+MESS.split(";").forEach((s,i)=>{const[r,d,nm]=s.split("|"),id="M"+(i+1);if(!CAT.some(o=>o.n.includes("("+id+")")))CAT.push({n:id+(nm?" · "+nm:""),ra:hm(r),dec:dm(d),c:"dso"})});
+
+// ---------- Settings ----------
+const store={get(k,d){try{const v=localStorage.getItem("tp_"+k);return v==null?d:JSON.parse(v)}catch(e){return d}},set(k,v){try{localStorage.setItem("tp_"+k,JSON.stringify(v))}catch(e){}}};
+const cfg={lat:store.get("lat",40.78),lon:store.get("lon",-73.97),cal:store.get("cal2",null),abias:store.get("abias",[0,0,0]),role:store.get("role",null),code:store.get("code",null),fov:store.get("fov",6),side:store.get("side",1)};
+const $=id=>document.getElementById(id);
+$("lat").value=cfg.lat;$("lon").value=cfg.lon;$("fov").value=cfg.fov;
+
+// ---------- Sensor engine (runs on the phone strapped to the scope) ----------
+const eng={on:false,trk:new Tracker(cfg.lat*D2R),gF:null,amag:9.81,bias:[0,0,0],still:0,signScore:0,up:null,last:0,cal:cfg.cal,
+  rock:null,raSw:[],decSw:[],samps:[],gPark:null,msg:"",sideAsked:false,cap:null,tb:[null,null,null]};
+eng.trk.drive=store.get("drive",false);
+function onOrient(e){if(e.beta==null)return;const b=e.beta*D2R,g=(e.gamma||0)*D2R;eng.up=[-Math.sin(g)*Math.cos(b),Math.sin(b),Math.cos(g)*Math.cos(b)]}
+function onMotion(e){const A=e.accelerationIncludingGravity,R=e.rotationRate;if(!A||A.x==null)return;
+  const now=performance.now(),dt=eng.last?Math.min(0.1,(now-eng.last)/1000):0.016;eng.last=now;
+  const raw=[A.x,A.y,A.z];if(eng.cap){eng.cap.sum=eng.cap.sum.map((v,i)=>v+raw[i]);eng.cap.n++}
+  const a=sub(raw,cfg.abias);eng.amag=len(a);
+  if(eng.up)eng.signScore=Math.max(-50,Math.min(50,eng.signScore+Math.sign(dot(a,eng.up))));
+  const g=sc(unit(a),eng.signScore<0?1:-1);
+  eng.gF=eng.gF?unit(sub(eng.gF,sc(sub(eng.gF,g),0.15))):g;
+  const wr=R&&R.alpha!=null?[R.beta*D2R,R.gamma*D2R,R.alpha*D2R]:[0,0,0];
+  const aErr=Math.abs(eng.amag/9.81-1),wb=sub(wr,eng.bias);
+  if(len(wb)<0.6*D2R&&aErr<0.02){eng.still+=dt;if(eng.still>1.5)eng.bias=sub(eng.bias,sc(sub(eng.bias,wr),0.01))}else eng.still=0;
+  let w=wb;if(len(w)<0.12*D2R)w=[0,0,0];
+  if(eng.rock){if(len(wr)>3*D2R)(eng.rock=="ra"?eng.raSw:eng.decSw).push(wr);eng.samps.push({g,w:wr,dt})}
+  const T=eng.trk;
+  if(eng.cal&&!eng.rock){const z=toTube(eng.cal,eng.gF);
+    if(!T.s){T.init(z,cfg.side)}
+    else{const wT=toTube(eng.cal,sc(w,eng.cal.k));T.predict(wT,dt);T.update(z,0.012*(1+40*aErr+3*len(wT)),dt)}}
+}
+function capture(sec){return new Promise(res=>{eng.cap={sum:[0,0,0],n:0};setTimeout(()=>{const c=eng.cap;eng.cap=null;res(c.n?sc(c.sum,1/c.n):null)},sec*1000)})}
+let wakeLock=null;
+async function startSensors(){let refused=false;
+  try{if(typeof DeviceMotionEvent!="undefined"&&DeviceMotionEvent.requestPermission){const r=await DeviceMotionEvent.requestPermission();if(r!="granted")refused=true}
+    if(typeof DeviceOrientationEvent!="undefined"&&DeviceOrientationEvent.requestPermission){try{await DeviceOrientationEvent.requestPermission()}catch(e){}}}catch(e){refused=true}
+  window.addEventListener("devicemotion",onMotion);window.addEventListener("deviceorientation",onOrient);eng.on=true;
+  setTimeout(()=>{if(!eng.gF)eng.msg=!window.isSecureContext?"No sensor data: open this page from an https:// address.":refused?"No sensor data: allow Motion & Orientation for this site, then reload.":"No sensor data from this device."},2500);
+  try{wakeLock=await navigator.wakeLock.request("screen")}catch(e){}
+  document.addEventListener("visibilitychange",async()=>{if(document.visibilityState=="visible"&&eng.on){try{wakeLock=await navigator.wakeLock.request("screen")}catch(e){}}})}
+async function engCmd(m){const T=eng.trk;
+  if(m.c=="sync"){if(!eng.cal||!eng.gF){eng.msg="Calibrate first.";return}
+    const r=T.sync(m.ha,m.dec,toTube(eng.cal,eng.gF)),o=Math.max(Math.abs(r.offDeg[0]),Math.abs(r.offDeg[1]));
+    cfg.side=T.side();store.set("side",cfg.side);eng.sideAsked=true;
+    eng.msg=o>15?"Synced, but the correction was "+o.toFixed(0)+"° — check the latitude, or that the right object was centred.":"Synced on "+m.name+" (correction "+o.toFixed(1)+"°)."}
+  else if(m.c=="side"){cfg.side=m.v;store.set("side",m.v);eng.sideAsked=true;T.off=[0,0];if(eng.cal&&eng.gF)T.init(toTube(eng.cal,eng.gF),m.v);eng.msg="Tube "+(m.v>0?"east":"west")+" of the mount."}
+  else if(m.c=="drive"){T.drive=!!m.on;store.set("drive",T.drive)}
+  else if(m.c=="loc"){cfg.lat=m.lat;cfg.lon=m.lon;T.phi=m.lat*D2R;store.set("lat",m.lat);store.set("lon",m.lon)}
+  else if(m.c=="table"){if(!eng.on){eng.msg="Start sensors first.";return}eng.msg="Hold still…";const a=await capture(1.5);if(!a){eng.msg="No sensor data.";return}
+    eng.tb[m.i]=a;const n=eng.tb.filter(Boolean).length;
+    if(n<3)eng.msg="Recorded "+n+" of 3.";else{const b=tableBias(...eng.tb);
+      if(len(b)>2){eng.msg="Those readings don't fit — keep the phone on the same spot and try again.";eng.tb=[null,null,null];return}
+      cfg.abias=b;store.set("abias",b);eng.tb=[null,null,null];eng.msg="Phone corrected: its error was "+(Math.atan(len(b)/9.81)*R2D).toFixed(2)+"°."}}
+  else if(m.c=="calPark"){if(!eng.gF){eng.msg="Start sensors first.";return}eng.msg="Hold still…";await capture(1.5);eng.gPark=eng.gF.slice();eng.raSw=[];eng.decSw=[];eng.samps=[];eng.msg="Park recorded. Now Rock RA."}
+  else if(m.c=="rock"){if(!eng.gPark){eng.msg="Record park first.";return}
+    if(eng.rock!=m.ax){eng.rock=m.ax;if(m.ax=="ra")eng.raSw=[];else eng.decSw=[];eng.msg="Rocking "+(m.ax=="ra"?"RA":"Dec")+"… press again when done."}
+    else{eng.rock=null;
+      if(m.ax=="ra"){eng.msg=eng.raSw.length<15?"No RA rocking detected — try again, a bit further.":"RA done. Now lock RA and Rock Dec."}
+      else{const cal=calibrate(eng.gPark,eng.raSw,eng.decSw,T.phi),gk=fitGyroGain(eng.samps);
+        if(cal.err){eng.msg=cal.err;return}
+        cal.k=gk?gk.k:1;eng.cal=cal;cfg.cal=cal;store.set("cal2",{X:cal.X,Y:cal.Y,Z:cal.Z,k:cal.k});T.s=null;T.off=[0,0];eng.sideAsked=false;
+        const lat=Math.abs(cfg.lat),pa=cal.polarAlt;
+        eng.msg="Calibrated."+(cal.usedRA?" Polar axis tilt measured "+pa.toFixed(1)+"° (latitude "+lat.toFixed(1)+"°)"+(Math.abs(pa-lat)>3?" — check polar alignment or latitude.":"."):"")+
+          (cal.skew>6||cal.purity<0.85?" The two swings weren't clean — redo steps 2 and 3 if pointing looks off.":"")+" Now set the tube side."}}}
+}
+function engState(){const T=eng.trk;let o={sensors:eng.on,cal:!!eng.cal,rock:eng.rock,park:!!eng.gPark,msg:eng.msg,drive:T.drive,lat:cfg.lat,lon:cfg.lon,side:T.s?T.side():cfg.side,sideAsked:eng.sideAsked,
+  raw:eng.gF?eng.gF.map(x=>x.toFixed(2)).join(" "):"",amag:eng.amag};
+  if(T.s){const hd=haDecOf(T.s[0],T.s[1]);o.ha=hd.ha;o.dec=hd.dec;o.t=T.s[0];o.d=T.s[1];o.unc=Math.sqrt(Math.max(T.P[0],T.P[3]))*R2D}return o}
+
+// ---------- Two-phone link (PeerJS) ----------
+let peer=null,conns=[],link=null,remote=null,remoteAt=0;
+function loadPeer(cb){if(window.Peer)return cb();const s=document.createElement("script");s.src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js";s.onload=cb;s.onerror=()=>{$("linkMsg").textContent="Could not load the link library — no internet?"};document.head.appendChild(s)}
+function hostLink(){loadPeer(()=>{if(!cfg.code){cfg.code=String(1000+Math.floor(Math.random()*9000));store.set("code",cfg.code)}
+  $("code").textContent=cfg.code;if(peer)peer.destroy();peer=new Peer("antscope-"+cfg.code);
+  peer.on("open",()=>$("linkMsg").textContent="Waiting for the screen phone…");
+  peer.on("error",e=>{if(e.type=="unavailable-id"){cfg.code=null;store.set("code",null);hostLink()}else $("linkMsg").textContent="Link: "+e.type});
+  peer.on("connection",c=>{conns.push(c);c.on("open",()=>$("linkMsg").textContent="Screen phone connected.");
+    c.on("data",m=>{if(m&&typeof m.c=="string")engCmd(m)});c.on("close",()=>{conns=conns.filter(x=>x!==c)})})})}
+setInterval(()=>{if(conns.length){const st=engState();for(const c of conns)if(c.open)try{c.send(st)}catch(e){}}},125);
+function joinLink(){const code=$("codeIn").value.trim();if(!/^\d{4}$/.test(code)){$("linkMsg").textContent="Enter the 4-digit code from the scope phone.";return}
+  $("linkMsg").textContent="Connecting…";loadPeer(()=>{if(peer)peer.destroy();peer=new Peer();
+    peer.on("open",()=>{link=peer.connect("antscope-"+code);link.on("open",()=>{$("linkMsg").textContent="Connected to scope phone "+code+".";store.set("code",code)});
+      link.on("data",m=>{remote=m;remoteAt=Date.now()});link.on("close",()=>{$("linkMsg").textContent="Link closed."})});
+    peer.on("error",e=>{$("linkMsg").textContent="Link: "+(e.type=="peer-unavailable"?"no scope phone with that code":e.type)})})}
+const role=()=>cfg.role;
+function act(m){if(role()=="screen"){if(link&&link.open)link.send(m);else $("linkMsg").textContent="Not connected."}else engCmd(m)}
+const state=()=>role()=="screen"?(remote&&Date.now()-remoteAt<3000?remote:null):engState();
+
+// ---------- Positions ----------
+let target=null;
+function now(){const st=state(),lat=(st?st.lat:cfg.lat)*D2R,lon=st?st.lon:cfg.lon,jd=jdOf(Date.now());return {st,lat,lon,jd,lst:lstOf(jd,lon),T:(jd-2451545)/36525}}
+function posOf(o,N){let rd;if(o.k=="moon")rd=moon(N.jd,N.lat,N.lst);else if(o.k=="pl")rd=planet(o.n,N.jd);else rd=precess(o.ra,o.dec,N.T);
+  const ha=wrap(N.lst-rd.ra);return {ra:rd.ra,dec:rd.dec,ha,...altAz(ha,rd.dec,N.lat)}}
+const fmtRA=r=>{r=((r%TAU)+TAU)%TAU*R2D/15;const h=Math.floor(r),m=(r-h)*60;return h+"h"+m.toFixed(1).padStart(4,"0")+"m"};
+const fmtD=x=>{x*=R2D;const s=x<0?"−":"+";x=Math.abs(x);const d=Math.floor(x),m=Math.round((x-d)*60);return s+d+"°"+String(m).padStart(2,"0")+"′"};
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+function setTarget(o){target=o;guideState.lastSpoken=0;guideState.inView=false;renderBest();renderList();render();drawSky()}
+
+// ---------- Tonight's best + search ----------
+function renderBest(){const N=now(),sp=sun(N.jd),sAlt=altAz(wrap(N.lst-sp.ra),sp.dec,N.lat).alt*R2D;
+  $("dayNote").textContent=sAlt>-6?"It's daylight or twilight there now: only the Moon, Venus and Jupiter may show until dark.":"";
+  const rows=CAT.filter(o=>o.score).map(o=>[o,posOf(o,N)]).filter(([o,p])=>p.alt>(o.c=="sol"?8:15)*D2R)
+    .sort((a,b)=>(b[0].score+b[1].alt*R2D*0.15)-(a[0].score+a[1].alt*R2D*0.15)).slice(0,12);
+  $("best").innerHTML=rows.map(([o,p])=>`<div class="it${target&&target.n==o.n?" sel":""}" data-n="${esc(o.n)}"><b>${esc(o.n)}</b><em>${(p.alt*R2D).toFixed(0)}° up, ${compass(p.az)}</em><small>${esc(o.note)}</small></div>`).join("")||'<div class="small" style="padding:8px">Nothing good is up right now.</div>'}
+function compass(az){return["north","north-east","east","south-east","south","south-west","west","north-west"][Math.round(az*R2D/45)%8]}
+$("best").addEventListener("click",e=>{const it=e.target.closest(".it");if(it)setTarget(CAT.find(o=>o.n==it.dataset.n)||null)});
+function renderList(){const q=$("q").value.trim().toLowerCase();if(!q){$("list").innerHTML="";return}const N=now();
+  $("list").innerHTML=CAT.filter(o=>o.n.toLowerCase().includes(q)).slice(0,60).map(o=>{const p=posOf(o,N);
+    return `<div class="it${target&&target.n==o.n?" sel":""}${p.alt<0?" low":""}" data-n="${esc(o.n)}"><span>${esc(o.n)}</span><small>${p.alt<0?"below horizon":(p.alt*R2D).toFixed(0)+"° up"}</small></div>`}).join("")||'<div class="small" style="padding:8px">Nothing matches.</div>'}
+$("list").addEventListener("click",e=>{const it=e.target.closest(".it");if(it)setTarget(CAT.find(o=>o.n==it.dataset.n)||null)});
+$("q").addEventListener("input",renderList);
+
+// ---------- Guidance ----------
+const guideState={sep:null,lastSpoken:0,lastText:"",inView:false,g:null};
+const ARROW="M0 -26 L18 -4 L7 -4 L7 26 L-7 26 L-7 -4 L-18 -4Z";
+function setArrow(id,deg,show){$(id).setAttribute("d",show?ARROW:"M-12 -3h24v6h-24z");$(id).setAttribute("transform","rotate("+deg+")")}
+function finderSVG(dx,dy,inView,txt){const F=cfg.fov/2,R=80;let s=`<circle r="${R}" fill="#000" stroke="#ff6a55" stroke-width="1.2"/><circle r="${R/3}" fill="none" stroke="#5c201b"/><line x1="-${R}" x2="${R}" stroke="#5c201b"/><line y1="-${R}" y2="${R}" stroke="#5c201b"/>
+<text y="-${R+10}" text-anchor="middle" font-size="10" fill="#a8413a">toward pole</text><text x="-${R}" y="-${R-6}" font-size="11" fill="#a8413a">E</text><text x="${R}" y="-${R-6}" font-size="11" fill="#a8413a" text-anchor="end">W</text>`;
+  if(dx!=null){if(inView)s+=`<circle cx="${dx/F*R}" cy="${-dy/F*R}" r="7" fill="#ff9a7a"/>`;
+    else{const a=Math.atan2(-dy,dx);s+=`<g transform="translate(${Math.cos(a)*(R-14)} ${Math.sin(a)*(R-14)}) rotate(${a*R2D})"><path d="M12 0 L-8 -10 L-8 10Z" fill="#ff9a7a"/></g>`}}
+  if(txt)s+=`<text y="${R+22}" text-anchor="middle" font-size="13" fill="#ff6a55">${esc(txt)}</text>`;return s}
+function guide(N){const st=N.st;if(!st||st.ha==null||!target)return null;const p=posOf(target,N);
+  const cs=mechOf(p.ha,p.dec),cur=cs.find(c=>Math.sign(Math.cos(c[0]))==Math.sign(Math.cos(st.t)))||cs[0],oth=cs.find(c=>c!==cur);
+  const cwUp=c=>Math.sin(c[0])*(N.lat<0?-1:1);const flip=cwUp(cur)>Math.sin(15*D2R);const flipSide=flip?(Math.cos(oth[0])>0?"east":"west"):null;
+  const hs=N.lat<0?-1:1,dW=wrap(p.ha-st.ha)*R2D,dWsky=dW*Math.cos(p.dec),dP=(p.dec-st.dec)*R2D*hs;
+  const sep=Math.acos(clamp1(dot(vecOf(-st.ha,st.dec),vecOf(-p.ha,p.dec))))*R2D;
+  return {p,dW,dWsky,dP,sep,flip,flipSide,inView:sep<cfg.fov/2&&!flip,below:p.alt<0,pole:N.lat<0?"the south pole":"Polaris"}}
+function render(){const N=now(),st=N.st,f=$("fsvg");
+  $("bDrive").textContent="Drive "+(st&&st.drive?"on":"off");$("bDrive").classList.toggle("on",!!(st&&st.drive));
+  $("bSync").disabled=!target;$("bSync").textContent=target?"Sync on "+target.n.split(" (")[0].split(" · ")[0]:"Sync on target";
+  let s="";if(!role())s="Choose what this phone is doing.";else if(!st)s=role()=="screen"?"Waiting for the scope phone…":"";
+  else{s=!st.sensors?"Sensors off — open Setup.":!st.cal?"Not calibrated — open Setup step 4.":st.ha==null?"Waiting for a reading…":"Tracking";if(st.msg)s+=" — "+st.msg}
+  $("status").textContent=s;
+  if(st){$("raw").textContent=st.sensors?"Gravity on phone: "+st.raw+" · |a| "+(st.amag||0).toFixed(2):"Not started.";
+    $("bRockRA").classList.toggle("on",st.rock=="ra");$("bRockDec").classList.toggle("on",st.rock=="dec");
+    $("bRockRA").textContent=st.rock=="ra"?"Done RA":"Rock RA";$("bRockDec").textContent=st.rock=="dec"?"Done Dec":"Rock Dec";
+    $("calMsg").textContent=st.msg||"";$("stCal").classList.toggle("done",!!st.cal);$("stSens").classList.toggle("done",!!st.sensors);
+    for(const b of $("side").children)b.classList.toggle("on",+b.dataset.s==st.side);$("side").classList.toggle("ask",!!st.cal&&!st.sideAsked)}
+  const g=guide(N);guideState.g=g;
+  if(!st||st.ha==null){["oRA","oDec","oHA","oAlt","oAz","oUnc"].forEach(i=>$(i).textContent="—")}
+  else{const aa=altAz(st.ha,st.dec,N.lat);$("oRA").textContent=fmtRA(N.lst-st.ha);$("oDec").textContent=fmtD(st.dec);$("oHA").textContent=(st.ha<0?"−":"+")+Math.abs(st.ha*R2D/15).toFixed(2)+"h";
+    $("oAlt").textContent=(aa.alt*R2D).toFixed(1)+"°";$("oAz").textContent=(aa.az*R2D).toFixed(0)+"° "+compass(aa.az).replace("north","N").replace("south","S").replace("east","E").replace("west","W").replace("-","");$("oUnc").textContent="±"+Math.max(0.3,st.unc||0).toFixed(1)+"°"}
+  if(!target){$("gTitle").textContent="Pick something to look at";$("gNote").textContent="Choose from Tonight's best or tap the sky chart.";setArrow("pRA",0,false);setArrow("pDec",0,false);$("tRA").textContent="—";$("tDec").textContent="—";f.innerHTML=finderSVG(null,null,false,"");return}
+  $("gTitle").textContent=target.n;
+  if(!g){$("gNote").textContent=!st?"":!st.cal?"Calibrate the phone first (Setup).":"Waiting for the telescope position…";f.innerHTML=finderSVG(null,null,false,"");$("tRA").textContent="—";$("tDec").textContent="—";return}
+  $("gNote").innerHTML=(g.below?'<span class="warn">It is below the horizon right now.</span> ':"")+(g.flip?`<span class="warn">Swing the tube over to the ${g.flipSide} side of the mount first.</span> `:"")+esc(target.note||"");
+  const okRA=Math.abs(g.dWsky)<0.4,okDec=Math.abs(g.dP)<0.4;
+  setArrow("pRA",g.dW>0?90:-90,!okRA);setArrow("pDec",g.dP>0?0:180,!okDec);
+  $("tRA").textContent=okRA?"✓":Math.abs(g.dW).toFixed(Math.abs(g.dW)<10?1:0)+"°";$("sRA").textContent=okRA?"RA is on":"Swing the tube "+(g.dW>0?"west":"east");
+  $("tDec").textContent=okDec?"✓":Math.abs(g.dP).toFixed(Math.abs(g.dP)<10?1:0)+"°";$("sDec").textContent=okDec?"Dec is on":(g.dP>0?"Toward ":"Away from ")+g.pole;
+  $("aRA").classList.toggle("ok",okRA);$("aDec").classList.toggle("ok",okDec);
+  f.innerHTML=finderSVG(g.dWsky,g.dP,g.inView,g.inView?(g.sep<0.6?"Centred!":"In the finder"):g.sep.toFixed(1)+"° away")}
+
+// ---------- Voice and beeps ----------
+const fx={voice:store.get("voice",false),beep:store.get("beep",false),ac:null,nextBeep:0};
+function say(t){try{speechSynthesis.cancel();const u=new SpeechSynthesisUtterance(t);u.rate=1.05;speechSynthesis.speak(u)}catch(e){}}
+function tone(freq,dur){if(!fx.ac)return;const o=fx.ac.createOscillator(),gn=fx.ac.createGain(),t=fx.ac.currentTime;o.frequency.value=freq;gn.gain.setValueAtTime(0.0001,t);gn.gain.exponentialRampToValueAtTime(0.25,t+0.01);gn.gain.exponentialRampToValueAtTime(0.0001,t+dur);o.connect(gn).connect(fx.ac.destination);o.start(t);o.stop(t+dur+0.02)}
+setInterval(()=>{const g=guideState.g;if(!g)return;const t=performance.now();
+  if(fx.beep&&t>fx.nextBeep){if(g.sep<0.6){tone(1320,0.12);fx.nextBeep=t+180}else{const iv=g.inView?220:Math.min(1400,250+g.sep*25);tone(g.inView?990:660,0.07);fx.nextBeep=t+iv}}
+  if(fx.voice){let txt;if(g.flip)txt="Swing the tube over to the "+g.flipSide+" side.";else if(g.sep<0.6)txt="Centred.";else if(g.inView)txt="In the finder. Look now.";
+    else{const r=Math.abs(g.dW)<0.4?"":"Swing "+(g.dW>0?"west ":"east ")+Math.round(Math.abs(g.dW))+" degrees. ",d=Math.abs(g.dP)<0.4?"":(g.dP>0?"Toward ":"Away from ")+g.pole+" "+Math.round(Math.abs(g.dP))+" degrees.";txt=r+d}
+    const changed=txt!=guideState.lastText;if((changed&&t-guideState.lastSpoken>2500)||t-guideState.lastSpoken>9000){if(!(t-guideState.lastSpoken>9000&&!changed&&g.sep<0.6)){say(txt);guideState.lastSpoken=t;guideState.lastText=txt}}}},60);
+function toggleFx(k){fx[k]=!fx[k];store.set(k,fx[k]);if(fx[k]&&k=="beep"&&!fx.ac){try{fx.ac=new (window.AudioContext||window.webkitAudioContext)()}catch(e){}}if(fx.ac&&fx.ac.state=="suspended")fx.ac.resume();
+  if(k=="voice"&&fx.voice)say("Voice guidance on.");$("bVoice").textContent="Voice "+(fx.voice?"on":"off");$("bBeep").textContent="Beeps "+(fx.beep?"on":"off");$("bVoice").classList.toggle("on",fx.voice);$("bBeep").classList.toggle("on",fx.beep)}
+$("bVoice").onclick=()=>toggleFx("voice");$("bBeep").onclick=()=>toggleFx("beep");
+fx.voice=!fx.voice;toggleFx("voice");fx.beep=false;store.set("beep",false);
+
+// ---------- Planetarium ----------
+const sky={stars:[],lines:[],names:[],view:"dome",fov:180,az:Math.PI,alt:Math.PI/2,hits:[],W:0,H:0,dpr:1};
+const cv=$("sky"),ctx=cv.getContext("2d");
+// fallback stars until the full catalogue loads
+for(const o of CAT)if(o.c=="star")sky.stars.push({v:vecOf(o.ra,o.dec),m:1.5});
+const DATA="https://cdn.jsdelivr.net/gh/ofrohn/d3-celestial@master/data/";
+Promise.all(["stars.6.json","constellations.lines.json","constellations.json"].map(f=>fetch(DATA+f).then(r=>r.json()))).then(([s,l,n])=>{
+  sky.stars=s.features.filter(f=>f.properties.mag<=5.5).map(f=>({v:vecOf(f.geometry.coordinates[0]*D2R,f.geometry.coordinates[1]*D2R),m:f.properties.mag}));
+  sky.lines=l.features.flatMap(f=>f.geometry.coordinates.map(ls=>ls.map(c=>vecOf(c[0]*D2R,c[1]*D2R))));
+  sky.names=n.features.map(f=>({v:vecOf(f.geometry.coordinates[0]*D2R,f.geometry.coordinates[1]*D2R),n:String(f.properties.en||f.properties.name||f.id)}));drawSky()})
+ .catch(()=>{$("skyMsg").textContent="Full star map needs internet — showing bright stars only."});
+function eqToHor(N){const cl=Math.cos(N.lst),sl=Math.sin(N.lst),sf=Math.sin(N.lat),cf=Math.cos(N.lat),pc=1.3969713*N.T*D2R;
+  return e=>{const cH=e[0]*cl+e[1]*sl,sH=e[0]*sl-e[1]*cl;return [cf*e[2]-sf*cH,-sH,sf*e[2]+cf*cH]}} // [north, east, up]
+const horVec=(alt,az)=>[Math.cos(alt)*Math.cos(az),Math.cos(alt)*Math.sin(az),Math.sin(alt)];
+function proj(N){let f,up;if(sky.view=="dome"){f=[0,0,1];up=[1,0,0]}else{let c=[sky.alt,sky.az];
+    if(sky.view=="follow"&&N.st&&N.st.ha!=null){const a=altAz(N.st.ha,N.st.dec,N.lat);c=[a.alt,a.az];sky.alt=a.alt;sky.az=a.az}
+    f=horVec(c[0],c[1]);const Z=[0,0,1];up=Math.abs(dot(f,Z))>0.999?[1,0,0]:unit(sub(Z,sc(f,dot(Z,f))))}
+  const right=cross(up,f),R=Math.min(sky.W,sky.H)/2-4,S=R/(2*Math.tan(sky.fov*D2R/4)),cx=sky.W/2,cy=sky.H/2;
+  return v=>{const c=dot(v,f);if(c<-0.2)return null;const k=2/(1+c);return [cx+k*dot(v,right)*S,cy-k*dot(v,up)*S,k*S]}}
+function drawSky(){const box=$("skyBox"),dpr=window.devicePixelRatio||1,W=box.clientWidth,H=box.clientHeight;if(!W)return;
+  if(cv.width!=Math.round(W*dpr)){cv.width=Math.round(W*dpr);cv.height=Math.round(H*dpr)}sky.W=W;sky.H=H;
+  const N=now(),toH=eqToHor(N),P=proj(N);ctx.setTransform(dpr,0,0,dpr,0,0);ctx.clearRect(0,0,W,H);
+  if(sky.view=="dome"){ctx.fillStyle="#120404";ctx.fillRect(0,0,W,H);ctx.beginPath();ctx.arc(W/2,H/2,Math.min(W,H)/2-4,0,TAU);ctx.fillStyle="#000";ctx.fill()}
+  sky.hits=[];
+  // altitude rings + horizon
+  ctx.lineWidth=1;for(const a of[0,30,60]){ctx.beginPath();let first=true;for(let z=0;z<=360;z+=3){const q=P(horVec(a*D2R,z*D2R));if(!q){first=true;continue}first?ctx.moveTo(q[0],q[1]):ctx.lineTo(q[0],q[1]);first=false}
+    ctx.strokeStyle=a?"#2a0c0a":"#7a2a22";ctx.lineWidth=a?1:2;ctx.stroke()}
+  ctx.font="600 13px system-ui";ctx.fillStyle="#a8413a";ctx.textAlign="center";
+  for(const[n,z]of[["N",0],["E",90],["S",180],["W",270]]){const q=P(horVec(-4*D2R,z*D2R));if(q&&q[0]>0&&q[0]<W&&q[1]>0&&q[1]<H)ctx.fillText(n,q[0],q[1]+4)}
+  // constellation lines
+  ctx.strokeStyle="#3a1310";ctx.lineWidth=1;ctx.beginPath();
+  for(const ls of sky.lines){let prev=null;for(const e of ls){const h=toH(e);const q=h[2]>-0.05?P(h):null;if(q&&prev&&Math.hypot(q[0]-prev[0],q[1]-prev[1])<W/2){ctx.moveTo(prev[0],prev[1]);ctx.lineTo(q[0],q[1])}prev=q}}ctx.stroke();
+  // stars
+  const big=sky.fov<100?0.6:0;
+  for(const s of sky.stars){const h=toH(s.v);if(h[2]<0)continue;const q=P(h);if(!q||q[0]<-5||q[0]>W+5||q[1]<-5||q[1]>H+5)continue;
+    const r=Math.max(0.5,(3.4-s.m*0.55)+big);ctx.globalAlpha=Math.max(0.25,Math.min(1,1.25-s.m*0.15));ctx.fillStyle="#ffb09c";ctx.beginPath();ctx.arc(q[0],q[1],r,0,TAU);ctx.fill()}
+  ctx.globalAlpha=1;
+  // constellation names
+  ctx.font="11px system-ui";ctx.fillStyle="#6a241d";for(const c of sky.names){const h=toH(c.v);if(h[2]<0.05)continue;const q=P(h);if(q)ctx.fillText(c.n,q[0],q[1])}
+  // catalogue objects (planets and target first so their labels win)
+  const labels=[],order=[...CAT].sort((a,b)=>((b.c=="sol")-(a.c=="sol"))||((target&&b.n==target.n)-(target&&a.n==target.n))||((b.score||0)-(a.score||0)));
+  for(const o of order){if(!(o.c=="sol"||o.c=="best"||(sky.fov<=60&&(o.c=="dso"||o.c=="star"))))continue;const p=posOf(o,N);if(p.alt<0)continue;
+    const q=P(horVec(p.alt,p.az));if(!q||q[0]<0||q[0]>W||q[1]<0||q[1]>H)continue;sky.hits.push({x:q[0],y:q[1],o});
+    const isT=target&&target.n==o.n;ctx.fillStyle=o.c=="sol"?"#ff9a7a":"#ff6a55";ctx.strokeStyle="#ff6a55";
+    if(o.k=="moon"){ctx.beginPath();ctx.arc(q[0],q[1],9,0,TAU);ctx.fillStyle="#d8705e";ctx.fill()}
+    else if(o.c=="sol"){ctx.beginPath();ctx.arc(q[0],q[1],4.5,0,TAU);ctx.fill()}
+    else{ctx.beginPath();ctx.arc(q[0],q[1],5,0,TAU);ctx.lineWidth=1.2;ctx.stroke()}
+    if(o.c!="star"||isT){const lab=o.n.split(" (")[0].split(" · ")[0];ctx.font=(o.c=="sol"||isT?"600 ":"")+"12px system-ui";const w=ctx.measureText(lab).width,bx=[q[0]+9,q[1]-18,w,14];
+      if(isT||!labels.some(r=>bx[0]<r[0]+r[2]&&r[0]<bx[0]+bx[2]&&bx[1]<r[1]+r[3]&&r[1]<bx[1]+bx[3])){labels.push(bx);ctx.fillStyle=o.c=="sol"||isT?"#ff9a7a":"#c0503f";ctx.textAlign="left";ctx.fillText(lab,q[0]+9,q[1]-6);ctx.textAlign="center"}}
+    if(isT){ctx.beginPath();ctx.arc(q[0],q[1],14,0,TAU);ctx.lineWidth=2;ctx.strokeStyle="#ff9a7a";ctx.stroke()}}
+  // telescope
+  const st=N.st;if(st&&st.ha!=null){const a=altAz(st.ha,st.dec,N.lat),q=P(horVec(a.alt,a.az));
+    if(q){const r=Math.max(10,cfg.fov/2*D2R*q[2]);ctx.strokeStyle="#ff6a55";ctx.lineWidth=2;ctx.beginPath();ctx.arc(q[0],q[1],r,0,TAU);ctx.moveTo(q[0]-r-8,q[1]);ctx.lineTo(q[0]-r+4,q[1]);ctx.moveTo(q[0]+r-4,q[1]);ctx.lineTo(q[0]+r+8,q[1]);
+      ctx.moveTo(q[0],q[1]-r-8);ctx.lineTo(q[0],q[1]-r+4);ctx.moveTo(q[0],q[1]+r-4);ctx.lineTo(q[0],q[1]+r+8);ctx.stroke();
+      ctx.font="600 12px system-ui";ctx.fillStyle="#ff6a55";ctx.fillText("telescope",q[0],q[1]+r+22);
+      if(target){const p=posOf(target,N),t2=P(horVec(p.alt,p.az));if(t2&&Math.hypot(t2[0]-q[0],t2[1]-q[1])>r+18){ctx.setLineDash([5,5]);ctx.beginPath();ctx.moveTo(q[0],q[1]);ctx.lineTo(t2[0],t2[1]);ctx.strokeStyle="#7a2a22";ctx.lineWidth=1.5;ctx.stroke();ctx.setLineDash([])}}}}}
+setInterval(drawSky,400);new ResizeObserver(drawSky).observe($("skyBox"));
+// interaction
+let drag=null;
+cv.addEventListener("pointerdown",e=>{drag={x:e.clientX,y:e.clientY,moved:false};cv.setPointerCapture(e.pointerId)});
+cv.addEventListener("pointermove",e=>{if(!drag)return;const dx=e.clientX-drag.x,dy=e.clientY-drag.y;if(!drag.moved&&Math.hypot(dx,dy)<8)return;
+  if(!drag.moved){drag.moved=true;if(sky.view=="dome"){sky.view="free";sky.alt=Math.PI/2-0.01;sky.az=Math.PI;if(sky.fov>=180)sky.fov=120}else sky.view="free";setViewBtns()}
+  const S=Math.min(sky.W,sky.H)/2/(2*Math.tan(sky.fov*D2R/4));sky.az=(sky.az-dx/S/Math.max(0.25,Math.cos(sky.alt))+TAU)%TAU;sky.alt=Math.max(-0.1,Math.min(Math.PI/2-0.001,sky.alt+dy/S));
+  drag.x=e.clientX;drag.y=e.clientY;drawSky()});
+cv.addEventListener("pointerup",e=>{if(drag&&!drag.moved){const r=cv.getBoundingClientRect(),x=e.clientX-r.left,y=e.clientY-r.top;let best=null,bd=28;
+  for(const h of sky.hits){const d=Math.hypot(h.x-x,h.y-y)-(h.o.c=="sol"?4:0);if(d<bd){bd=d;best=h.o}}
+  if(best){setTarget(best);$("pick").textContent=best.n+" selected"+(best.note?" — "+best.note:".")}}drag=null});
+function setViewBtns(){$("vDome").classList.toggle("on",sky.view=="dome");$("vFollow").classList.toggle("on",sky.view=="follow")}
+$("vDome").onclick=()=>{sky.view="dome";sky.fov=180;setViewBtns();drawSky()};
+$("vFollow").onclick=()=>{sky.view="follow";if(sky.fov>90)sky.fov=60;setViewBtns();drawSky()};
+const ZL=[180,120,90,60,40,25,15];
+$("zIn").onclick=()=>{const i=ZL.findIndex(z=>z<sky.fov);if(i>=0){if(sky.view=="dome"){sky.view="free";sky.alt=Math.PI/2-0.01}sky.fov=ZL[i];setViewBtns();drawSky()}};
+$("zOut").onclick=()=>{const z=[...ZL].reverse().find(z=>z>sky.fov);if(z){sky.fov=z;if(z>=180){sky.view="dome"}setViewBtns();drawSky()}};
+
+// ---------- Controls ----------
+function setRole(r){cfg.role=r;store.set("role",r);for(const b of $("roles").children)b.classList.toggle("on",b.dataset.r==r);
+  $("linkScope").hidden=r!="scope";$("linkScreen").hidden=r!="screen";$("stSens").hidden=r=="screen";
+  $("linkMsg").textContent=r=="solo"?"Not needed in one-phone mode.":r=="screen"?"Enter the code shown on the scope phone.":"";
+  if(r=="scope")hostLink();if(!cfg.cal||r=="screen")$("setup").open=true}
+$("roles").addEventListener("click",e=>{const b=e.target.closest("button");if(b)setRole(b.dataset.r)});
+$("bSensors").onclick=startSensors;
+$("stTable").addEventListener("click",e=>{const b=e.target.closest("[data-tb]");if(b)act({c:"table",i:+b.dataset.tb})});
+$("bCalPark").onclick=()=>act({c:"calPark"});$("bRockRA").onclick=()=>act({c:"rock",ax:"ra"});$("bRockDec").onclick=()=>act({c:"rock",ax:"dec"});
+$("side").addEventListener("click",e=>{const b=e.target.closest("button");if(b)act({c:"side",v:+b.dataset.s})});
+$("bDrive").onclick=()=>{const st=state();act({c:"drive",on:!(st&&st.drive)})};
+$("bSync").onclick=()=>{if(!target)return;const N=now(),p=posOf(target,N);act({c:"sync",ha:p.ha,dec:p.dec,name:target.n.split(" (")[0].split(" · ")[0]})};
+$("bConnect").onclick=joinLink;
+function saveLoc(){const la=parseFloat($("lat").value),lo=parseFloat($("lon").value);if(!(Math.abs(la)<=90&&Math.abs(lo)<=180))return;
+  cfg.lat=la;cfg.lon=lo;store.set("lat",la);store.set("lon",lo);eng.trk.phi=la*D2R;if(role()=="screen")act({c:"loc",lat:la,lon:lo});renderBest();drawSky()}
+$("lat").onchange=saveLoc;$("lon").onchange=saveLoc;
+$("fov").onchange=()=>{const v=parseFloat($("fov").value);if(v>0.2&&v<30){cfg.fov=v;store.set("fov",v)}};
+$("bGps").onclick=()=>{if(!navigator.geolocation){$("bGps").textContent="No GPS";return}$("bGps").textContent="Locating…";
+  navigator.geolocation.getCurrentPosition(p=>{$("lat").value=p.coords.latitude.toFixed(4);$("lon").value=p.coords.longitude.toFixed(4);saveLoc();$("bGps").textContent="Use GPS"},
+    ()=>{$("bGps").textContent="GPS refused — type it in"},{enableHighAccuracy:true,timeout:15000})};
+if(cfg.role)setRole(cfg.role);
+setInterval(render,200);setInterval(renderBest,30000);renderBest();render();drawSky();
+}
+</script>
+</body>
+</html>
