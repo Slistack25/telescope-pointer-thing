@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#0b0404">
-<title>Telescope Pointer v3</title>
+<title>Telescope Pointer v4</title>
 <style>
 :root{color-scheme:dark;--bg:#0b0404;--panel:#160807;--line:#3a1310;--ink:#ff6a55;--dim:#a8413a;--faint:#5c201b;--hot:#ff9a7a}
 *{box-sizing:border-box;min-width:0}
@@ -51,7 +51,7 @@ input{width:100%;font-size:16px}
     <button data-t="target"><i>3</i>Target</button>
     <button data-t="nav"><i>4</i>Navigate</button>
   </nav>
-  <div id="status"><span id="dot"></span><span id="stText" style="flex:1">Not started</span><span>v3</span></div>
+  <div id="status"><span id="dot"></span><span id="stText" style="flex:1">Not started</span><span>v4</span></div>
 </div>
 
 <div class="wrap">
@@ -73,7 +73,7 @@ input{width:100%;font-size:16px}
     <path d="M96 166 L120 152 L144 166Z" fill="#3a1310" stroke="#ff6a55" stroke-width="1.5"/>
   </svg>
   <h1>Find things in the sky with an old telescope</h1>
-  <p>A phone strapped to the tube works out where the telescope is pointing, then guides you to the Moon, planets and the best sights from the city.</p>
+  <p>A phone strapped to the tube works out where the telescope points, then guides you to the Moon, planets and the best sights.</p>
   <h2>How are you using this phone?</h2>
   <div class="mode" id="modes">
     <button data-r="solo"><b>One phone</b><span>This phone is strapped to the telescope and shows the directions.</span></button>
@@ -95,13 +95,13 @@ details summary{cursor:pointer;color:var(--dim);font-size:15px;min-height:32px}
 </style>
 <section id="t-setup" hidden>
   <h1>Setup</h1>
-  <p class="small">Do this once when you strap the phone on. Each step turns red when it's done.</p>
+  <p class="small">Each step gets a tick when it's done.</p>
 
   <div class="step" id="stLink" hidden>
     <h3>Connect the two phones</h3>
     <div id="linkScope" hidden><p class="small">Type this code on the screen phone:</p><div id="code">····</div></div>
     <div id="linkScreen" hidden><div class="row"><input id="codeIn" inputmode="numeric" maxlength="4" placeholder="4-digit code" style="flex:1"><button id="bConnect">Connect</button></div></div>
-    <p class="small" id="linkMsg">Both phones need Wi-Fi with internet.</p>
+    <p class="small" id="linkMsg">Both devices need internet.</p>
   </div>
 
   <div class="step" id="stLoc">
@@ -223,7 +223,7 @@ details summary{cursor:pointer;color:var(--dim);font-size:15px;min-height:32px}
   </details>
 </section>
 
-<p class="small" style="margin-top:28px">Telescope Pointer version 3 · Star map data: d3-celestial (BSD licence).</p>
+<p class="small" style="margin-top:28px">Telescope Pointer version 4 · Star map data: d3-celestial (BSD licence).</p>
 </div>
 
 <div class="foot"><div><button class="big" id="bNext">Start</button></div></div>
@@ -459,22 +459,26 @@ function engState(){const T=eng.trk;let o={sensors:eng.on,cal:!!eng.cal,rock:eng
   raw:eng.gF?eng.gF.map(x=>x.toFixed(2)).join(" "):"",amag:eng.amag};
   if(T.s){const hd=haDecOf(T.s[0],T.s[1]);o.ha=hd.ha;o.dec=hd.dec;o.t=T.s[0];o.d=T.s[1];o.unc=Math.sqrt(Math.max(T.P[0],T.P[3]))*R2D}return o}
 
-let peer=null,conns=[],link=null,remote=null,remoteAt=0;
-function loadPeer(cb){if(window.Peer)return cb();const s=document.createElement("script");s.src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js";s.onload=cb;s.onerror=()=>{$("linkMsg").textContent="Could not load the link library — no internet?"};document.head.appendChild(s)}
-function hostLink(){loadPeer(()=>{if(!cfg.code){cfg.code=String(1000+Math.floor(Math.random()*9000));store.set("code",cfg.code)}
-  $("code").textContent=cfg.code;if(peer)peer.destroy();peer=new Peer("antscope-"+cfg.code);
-  peer.on("open",()=>$("linkMsg").textContent="Waiting for the screen phone…");
-  peer.on("error",e=>{if(e.type=="unavailable-id"){cfg.code=null;store.set("code",null);hostLink()}else $("linkMsg").textContent="Link: "+e.type});
-  peer.on("connection",c=>{conns.push(c);c.on("open",()=>$("linkMsg").textContent="Screen phone connected.");
-    c.on("data",m=>{if(m&&typeof m.c=="string")engCmd(m)});c.on("close",()=>{conns=conns.filter(x=>x!==c)})})})}
-setInterval(()=>{if(conns.length){const st=engState();for(const c of conns)if(c.open)try{c.send(st)}catch(e){}}},125);
+let relay=[],remote=null,remoteAt=0,helloAt=0,relayT0=0;const seen=new Set(),rid=()=>Math.random().toString(36).slice(2,10);
+const BROKERS=["wss://broker.emqx.io:8084/mqtt","wss://broker.hivemq.com:8884/mqtt"],NS="slistack25-tp/";
+function loadMqtt(cb){if(window.mqtt)return cb();const s=document.createElement("script");s.src="https://unpkg.com/mqtt@5/dist/mqtt.min.js";s.onload=cb;s.onerror=()=>{$("linkMsg").textContent="Could not load the link library — no internet?"};document.head.appendChild(s)}
+function relayStart(code,sub,onMsg){for(const c of relay)try{c.end(true)}catch(e){}relay=[];relayT0=Date.now();
+  loadMqtt(()=>{for(const url of BROKERS){try{const c=mqtt.connect(url,{clientId:"tp"+rid(),keepalive:20,reconnectPeriod:3000,connectTimeout:8000});
+    c.on("connect",()=>c.subscribe(NS+code+sub));c.on("message",(t,b)=>{let m;try{m=JSON.parse(b.toString())}catch(e){return}if(m.id){if(seen.has(m.id))return;seen.add(m.id)}onMsg(m)});c.on("error",()=>{});relay.push(c)}catch(e){}}})}
+function relayPub(sub,o){const t=JSON.stringify(o);for(const c of relay)if(c.connected)try{c.publish(NS+cfg.code+sub,t)}catch(e){}}
+const relayOn=()=>relay.some(c=>c.connected);
+function linkUp(){return cfg.role=="scope"?Date.now()-helloAt<15000:Date.now()-remoteAt<3000}
+function hostLink(){if(!cfg.code){cfg.code=String(1000+Math.floor(Math.random()*9000));store.set("code",cfg.code)}$("code").textContent=cfg.code;
+  relayStart(cfg.code,"/c",m=>{if(m.c=="hello"){helloAt=Date.now();return}if(typeof m.c=="string")engCmd(m)})}
 function joinLink(){const code=$("codeIn").value.trim();if(!/^\d{4}$/.test(code)){$("linkMsg").textContent="Enter the 4-digit code from the scope phone.";return}
-  $("linkMsg").textContent="Connecting…";loadPeer(()=>{if(peer)peer.destroy();peer=new Peer();
-    peer.on("open",()=>{link=peer.connect("antscope-"+code);link.on("open",()=>{$("linkMsg").textContent="Connected to scope phone "+code+".";store.set("code",code)});
-      link.on("data",m=>{remote=m;remoteAt=Date.now()});link.on("close",()=>{$("linkMsg").textContent="Link closed."})});
-    peer.on("error",e=>{$("linkMsg").textContent="Link: "+(e.type=="peer-unavailable"?"no scope phone with that code":e.type)})})}
+  cfg.code=code;store.set("code",code);relayStart(code,"/s",m=>{if(m.kd){remote=m;remoteAt=Date.now()}})}
+setInterval(()=>{if(cfg.role=="scope"&&relayOn()&&linkUp())relayPub("/s",{...engState(),kd:1});if(cfg.role=="screen"&&relayOn())relayPub("/c",{c:"hello",id:rid()})},200);
+function linkText(){if(cfg.role!="scope"&&cfg.role!="screen")return"";if(!relay.length)return cfg.role=="screen"?"Type the code shown on the telescope phone.":"Starting…";
+  if(!relayOn())return Date.now()-relayT0>12000?"Can't reach the relay server — check this device's internet.":"Connecting…";
+  if(linkUp())return cfg.role=="scope"?"Screen connected.":"Connected to telescope phone "+cfg.code+".";
+  return cfg.role=="scope"?"Online — waiting for the screen…":"Online — waiting for telescope phone "+cfg.code+" (is its screen on?)"}
 const role=()=>cfg.role;
-function act(m){if(role()=="screen"){if(link&&link.open)link.send(m);else $("linkMsg").textContent="Not connected."}else engCmd(m)}
+function act(m){if(role()=="screen"){if(relayOn())relayPub("/c",{...m,id:rid()});else $("linkMsg").textContent="Not connected."}else engCmd(m)}
 const state=()=>role()=="screen"?(remote&&Date.now()-remoteAt<3000?remote:null):engState();
 
 let target=null,pending=null;
@@ -490,7 +494,7 @@ function compass(az){return["north","north-east","east","south-east","south","so
 const TABS=["welcome","setup","target","nav"];let tab="welcome",driveAsked=false;
 function setupMissing(){const st=state(),two=cfg.role=="scope"||cfg.role=="screen";
   if(!cfg.role)return "Choose how you're using this phone";
-  if(two&&!(conns.some(c=>c.open)||(link&&link.open)))return cfg.role=="screen"?"Connect to the telescope phone":"Connect the screen phone";
+  if(two&&!linkUp())return cfg.role=="screen"?"Connect to the telescope phone":"Connect the screen phone";
   if(!st)return "Waiting for the telescope phone";
   if(isNaN(parseFloat($("lat").value))||isNaN(parseFloat($("lon").value)))return "Set the location";
   if(!st.sensors||!st.raw)return "Start the sensors";
@@ -555,7 +559,7 @@ function render(){const N=now(),st=N.st,f=$("fsvg");
     $("calMsg").textContent=st.msg||"";$("stCal").classList.toggle("done",!!st.cal);$("stSens").classList.toggle("done",!!st.sensors);$("stSide").classList.toggle("done",!!st.sideAsked);
     for(const b of $("side").children)b.classList.toggle("on",st.sideAsked&&+b.dataset.s==st.side)}
   for(const b of $("drv").children)b.classList.toggle("on",driveAsked&&(b.dataset.d=="1")==!!(st&&st.drive));$("stDrive").classList.toggle("done",driveAsked);
-  $("stLoc").classList.toggle("done",!isNaN(parseFloat($("lat").value)));$("stLink").classList.toggle("done",!!(conns.length||(link&&link.open)));
+  $("stLoc").classList.toggle("done",!isNaN(parseFloat($("lat").value)));$("stLink").classList.toggle("done",linkUp());{const lt=linkText();if(lt&&$("linkMsg").textContent!=lt)$("linkMsg").textContent=lt}
   if(st&&st.ha!=null){const aa=altAz(st.ha,st.dec,N.lat);$("tPos").textContent="RA "+fmtRA(N.lst-st.ha)+" · Dec "+fmtD(st.dec)+" · Alt "+(aa.alt*R2D).toFixed(0)+"° · Az "+(aa.az*R2D).toFixed(0)+"°"}else $("tPos").textContent="— (not tracking)";
   foot();if(tab!="nav")return;
   $("bSync").disabled=!target;$("bSync").textContent=target?"Sync on "+short(target):"Sync";
