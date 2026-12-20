@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#0b0404">
-<title>Telescope Pointer</title>
+<title>Telescope Pointer v3</title>
 <style>
 :root{color-scheme:dark;--bg:#0b0404;--panel:#160807;--line:#3a1310;--ink:#ff6a55;--dim:#a8413a;--faint:#5c201b;--hot:#ff9a7a}
 *{box-sizing:border-box;min-width:0}
@@ -51,7 +51,7 @@ input{width:100%;font-size:16px}
     <button data-t="target"><i>3</i>Target</button>
     <button data-t="nav"><i>4</i>Navigate</button>
   </nav>
-  <div id="status"><span id="dot"></span><span id="stText">Not started</span></div>
+  <div id="status"><span id="dot"></span><span id="stText" style="flex:1">Not started</span><span>v3</span></div>
 </div>
 
 <div class="wrap">
@@ -223,7 +223,7 @@ details summary{cursor:pointer;color:var(--dim);font-size:15px;min-height:32px}
   </details>
 </section>
 
-<p class="small" style="margin-top:28px">Star map data: d3-celestial (BSD licence).</p>
+<p class="small" style="margin-top:28px">Telescope Pointer version 3 · Star map data: d3-celestial (BSD licence).</p>
 </div>
 
 <div class="foot"><div><button class="big" id="bNext">Start</button></div></div>
